@@ -1,0 +1,15 @@
+<!-- Added to the end of C:\Program Files (x86)\ossec-agent\ossec.conf on win11-endpoint.
+     By default the agent only reads the System, Application and Security logs;
+     these blocks add Sysmon and PowerShell. Restart the agent afterwards:
+     Restart-Service -Name wazuh -->
+
+<ossec_config>
+  <localfile>
+    <location>Microsoft-Windows-Sysmon/Operational</location>
+    <log_format>eventchannel</log_format>
+  </localfile>
+  <localfile>
+    <location>Microsoft-Windows-PowerShell/Operational</location>
+    <log_format>eventchannel</log_format>
+  </localfile>
+</ossec_config>
