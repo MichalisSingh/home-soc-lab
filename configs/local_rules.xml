@@ -14,3 +14,19 @@
     </mitre>
   </rule>
 </group>
+
+<group name="windows,sysmon,persistence,">
+  <!-- 100100: scheduled task created with schtasks /create (T1053.005 Scheduled Task).
+       Gap it fills: built-in 92032 only gave level 3, mapped to T1087/T1059.003.
+       Tested 2026-12-07 on win11-endpoint with Atomic Red Team T1053.005 test 2: fired at level 10.
+       Does not fire on schtasks /delete (cleanup), by design. -->
+  <rule id="100100" level="10">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.image" type="pcre2">(?i)\\schtasks\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/create</field>
+    <description>Persistence: scheduled task created via schtasks by $(win.eventdata.user): $(win.eventdata.commandLine)</description>
+    <mitre>
+      <id>T1053.005</id>
+    </mitre>
+  </rule>
+</group>
