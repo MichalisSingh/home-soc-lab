@@ -38,8 +38,6 @@ win11-endpoint (Sysmon + PowerShell logs)
 
 Both VMs sit on a VirtualBox NAT Network called "SOCLab" (10.0.2.0/24). The dashboard is reached through a port forward on the host.
 
-Diagram coming.
-
 ## Scheduled task test (T1053.005)
 
 ![Rule 100100 alert in Wazuh: scheduled task created via schtasks, level 10, T1053.005](screenshots/09-rule-100100-schtasks-alert.png)
@@ -97,8 +95,6 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 
 ## Next steps
 
-- [x] Run Atomic Red Team T1136.001 (create local account) and T1053.005 (scheduled task) (2026-12-07)
-- [x] Write rule 100100 for scheduled task creation (2026-12-07)
 - [ ] Rule for Windows event 4698 (scheduled tasks made without schtasks.exe)
 - [ ] Look into a level 15 alert (rule 92213) and write it up
 - [ ] Tune rule 92219 for Windows Update false positives
