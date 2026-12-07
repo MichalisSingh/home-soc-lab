@@ -40,6 +40,8 @@ Wazuh's built-in rules already caught T1136.001 (create local account). I ran At
 
 ## Scheduled task test (T1053.005)
 
+![Rule 100100 alert in Wazuh: scheduled task created via schtasks, level 10, T1053.005](screenshots/09-rule-100100-schtasks-alert.png)
+
 Malware often creates a scheduled task so it runs again after a reboot. The AsyncRAT sample I looked at for uni did this with `schtasks /create /sc ONLOGON /RL HIGHEST`.
 
 I ran Atomic Red Team T1053.005 test 2:
