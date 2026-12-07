@@ -69,11 +69,10 @@ What it misses: tasks made with PowerShell's `Register-ScheduledTask` or WMI don
 - [01-wazuh-agent-active.png](screenshots/01-wazuh-agent-active.png): the agent `win11-endpoint` (10.0.2.3) showing as Active in the Wazuh dashboard.
 - [02-rule-100101-whoami-alert.png](screenshots/02-rule-100101-whoami-alert.png): the rule 100101 alert opened in Wazuh, showing the image (whoami.exe), the parent process (powershell.exe), file hashes and integrity level High.
 - [04-sysmon-event-viewer.png](screenshots/04-sysmon-event-viewer.png): the same whoami event as Sysmon Event ID 1 in Event Viewer on the endpoint.
+- [07a-t1136-alert-chain.png](screenshots/07a-t1136-alert-chain.png): the `net user /add` test showing up in both Sysmon (rule 92040) and the Security log (rule 60109).
 
 Screenshots 02 and 04 show the same event from both ends: 04 is the raw log on the endpoint, 02 is that log after it reached the SIEM and matched my rule.
 Matched on ProcessId 7452 and ProcessGuid. The Wazuh timestamp is the server's clock, which is about 9 s behind the endpoint's (NTP fix on my to-do list).
-
-- [07a-t1136-alert-chain.png](screenshots/07a-t1136-alert-chain.png): the `net user /add` test showing up in both Sysmon (rule 92040) and the Security log (rule 60109).
 
 More screenshots (search results, alert list, running services, VM snapshots) are in [screenshots/](screenshots/).
 
