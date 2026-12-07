@@ -2,7 +2,7 @@
 
 > **Work in progress.** Last updated 7 December 2026.
 
-A home SOC lab with Wazuh SIEM, Sysmon telemetry and Atomic Red Team attack simulation. I run real ATT&CK techniques on a Windows endpoint, check what the SIEM catches, and write custom rules for the gaps.
+A home SOC lab with Wazuh SIEM, Sysmon and Atomic Red Team. I run attack techniques on a Windows VM, see what Wazuh catches, and write my own rules for what it misses.
 
 ## Stack
 
@@ -29,34 +29,38 @@ Diagram coming.
 
 ## Detections
 
-Custom rules (in [configs/local_rules.xml](configs/local_rules.xml)):
+My rules (in [configs/local_rules.xml](configs/local_rules.xml)):
 
-| Rule ID | Level | Technique | What it catches | Status |
+| Rule ID | Level | Technique | Catches | Status |
 |---|---|---|---|---|
-| 100100 | 10 | T1053.005 Scheduled Task | `schtasks.exe` with `/create` (Sysmon Event ID 1) | Tested 2026-12-07 with Atomic T1053.005 test 2 |
-| 100101 | 5 | T1033 System Owner/User Discovery | whoami.exe process creation (Sysmon Event ID 1) | Tested 2026-12-06 |
+| 100100 | 10 | T1053.005 Scheduled Task | `schtasks.exe /create` | Tested 2026-12-07 |
+| 100101 | 5 | T1033 System Owner/User Discovery | `whoami.exe` | Tested 2026-12-06 |
 
-Techniques the built-in Wazuh rules already caught:
+Wazuh's built-in rules already caught T1136.001 (create local account). I ran Atomic test 4 (`net user /add`) and got rule 92040 (net1.exe user creation, level 12) and rule 60109 (account created, Security event 4720).
 
-| Technique | Atomic test | Built-in rules that fired |
-|---|---|---|
-| T1136.001 Create Local Account | Test 4, `net user /add` from cmd | 92040 net1.exe user creation (level 12), 60109 user account created/enabled (Security 4720/4722, level 8), plus group-change rules 60160/60170 |
+## Scheduled task test (T1053.005)
 
-## Walkthrough: scheduled task persistence (T1053.005)
+Malware often creates a scheduled task so it runs again after a reboot. The AsyncRAT sample I looked at for uni did this with `schtasks /create /sc ONLOGON /RL HIGHEST`.
 
-Attackers create scheduled tasks so their code runs again after a reboot or logon. The AsyncRAT sample I analysed at uni did exactly this with `schtasks /create /sc ONLOGON /RL HIGHEST`.
+I ran Atomic Red Team T1053.005 test 2:
 
-1. **Baseline first.** I ran Atomic Red Team T1053.005 test 2 with no custom rule:
-   `SCHTASKS /Create /SC ONCE /TN spawn /TR C:\windows\system32\cmd.exe /ST 20:10`
-   The only alert was built-in rule 92032, "Suspicious Windows cmd shell execution", at **level 3**, mapped to T1087/T1059.003. The event was in the SIEM, but nothing called it persistence, and a level 3 alert is easy to skim past. ([08a](screenshots/08a-t1053-baseline-rule-92032.png))
-2. **The rule.** Rule 100100 matches Sysmon process creations where the image ends in `\schtasks.exe` **and** the command line contains `/create`, at level 10, tagged T1053.005. The alert text includes the user and the full command line, so an analyst sees what the task runs without opening it.
-3. **Rerun.** 100100 fired on the same test, in place of 92032. `schtasks /delete` (the test cleanup) doesn't trigger it, because deleting a task isn't persistence. ([09a](screenshots/09a-rule-100100-fired-alert-list.png), [09](screenshots/09-rule-100100-schtasks-alert.png), [09b](screenshots/09b-rule-100100-process-fields.png))
+```
+SCHTASKS /Create /SC ONCE /TN spawn /TR C:\windows\system32\cmd.exe /ST 20:10
+```
 
-**Triage when it fires:** check the parent process (an installer from Program Files is likely fine, `cmd`/`powershell`/`wscript`/Office is not), what `/TR` will run and from where (AppData, Temp and Users\Public are red flags), the trigger (`ONLOGON`/`ONSTART` survive reboots), the run level (`/RL HIGHEST`, `/RU SYSTEM`), and the user and integrity level.
+With no rule of my own, Wazuh only gave rule 92032 ("Suspicious Windows cmd shell execution") at level 3, tagged as the wrong technique. Nothing said "persistence" ([08a](screenshots/08a-t1053-baseline-rule-92032.png)).
 
-**Expected false positives:** third-party installers and updaters that call `schtasks.exe`, and IT admin or deployment scripts. Windows Update and Defender also create tasks, but through the Task Scheduler API rather than `schtasks.exe`, so they don't trigger this rule.
+So I wrote rule 100100. It fires when `schtasks.exe` runs with `/create`, at level 10, tagged T1053.005. The alert shows the user and the full command. I ran the test again and it fired ([09](screenshots/09-rule-100100-schtasks-alert.png), [09a](screenshots/09a-rule-100100-fired-alert-list.png), [09b](screenshots/09b-rule-100100-process-fields.png)). It doesn't fire on `schtasks /delete`, which is what I wanted.
 
-**Known gap:** PowerShell's `Register-ScheduledTask`, WMI and direct API calls never start `schtasks.exe`, so this rule misses them. Windows Security Event 4698 ("a scheduled task was created") covers all of them, and is my next rule.
+What I'd check if it fired for real:
+- What started it (an installer is probably fine, cmd/PowerShell/Office is not)
+- What the task runs, and from where (AppData or Temp is a red flag)
+- When it runs (`ONLOGON` or `ONSTART` means it survives a reboot)
+- Who ran it, and if it was elevated
+
+Likely false positives: software installers and updaters, and admin scripts.
+
+What it misses: tasks made with PowerShell's `Register-ScheduledTask` or WMI don't use `schtasks.exe`. Windows event 4698 should catch those, so that's my next rule.
 
 ## Evidence
 
@@ -67,13 +71,13 @@ Attackers create scheduled tasks so their code runs again after a reboot or logo
 Screenshots 02 and 04 show the same event from both ends: 04 is the raw log on the endpoint, 02 is that log after it reached the SIEM and matched my rule.
 Matched on ProcessId 7452 and ProcessGuid. The Wazuh timestamp is the server's clock, which is about 9 s behind the endpoint's (NTP fix on my to-do list).
 
-- [07a-t1136-alert-chain.png](screenshots/07a-t1136-alert-chain.png): T1136.001 (`net user /add`) caught by built-in rules from two log sources: Sysmon (cmd -> net.exe -> net1.exe, rule 92040) and the Security log (events 4720/4722, rule 60109).
+- [07a-t1136-alert-chain.png](screenshots/07a-t1136-alert-chain.png): the `net user /add` test showing up in both Sysmon (rule 92040) and the Security log (rule 60109).
 
 More screenshots (search results, alert list, running services, VM snapshots) are in [screenshots/](screenshots/).
 
 ## Configs
 
-- [configs/local_rules.xml](configs/local_rules.xml): goes on the Wazuh server at `/var/ossec/etc/rules/local_rules.xml` (custom rules 100100 and 100101). Check it with `sudo /var/ossec/bin/wazuh-analysisd -t` before restarting `wazuh-manager`.
+- [configs/local_rules.xml](configs/local_rules.xml): goes on the Wazuh server at `/var/ossec/etc/rules/local_rules.xml` (rules 100100 and 100101).
 - [configs/ossec-agent-localfile.xml](configs/ossec-agent-localfile.xml): added to the end of `C:\Program Files (x86)\ossec-agent\ossec.conf` on the endpoint so the agent also reads the Sysmon and PowerShell logs.
 - [configs/powershell-logging.ps1](configs/powershell-logging.ps1): run once in an admin PowerShell on the endpoint to turn on Script Block Logging (4104) and Module Logging (4103).
 
@@ -83,16 +87,16 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 - **Endpoint clock was 30 minutes ahead.** The Windows VM was on Sydney time and I'm in Adelaide. I fixed it with `Set-TimeZone -Id "Cen. Australia Standard Time"` so the timelines on the endpoint and in Wazuh match.
 - **The VMs couldn't see each other.** Plain VirtualBox NAT gives each VM its own isolated network. I switched both to a NAT Network.
 - **Wazuh install hung.** I was installing Windows in the other VM at the same time and probably ran out of RAM (I didn't confirm it). I reran the install with only the server running.
-- **The Wazuh dashboard and SSH stopped responding after the lab sat idle for about 2 hours.** SSH accepted my password and then hung. I checked for memory problems after a reset: no out-of-memory kills in the previous boot's kernel log, the indexer heap is capped at 1 GB, and 3.4 GB was free. Most likely my laptop slept and the VM froze. Now I shut the VMs down when I step away.
-- **Invoke-AtomicTest stopped working after a reboot** ("running scripts is disabled"). `Set-ExecutionPolicy Bypass -Scope Process` only lasts for one PowerShell window, so I run it and the `Import-Module` line at the start of each session. I kept it per-window on purpose instead of turning script protection off for the whole machine.
+- **Wazuh froze after I left the VMs running for a couple of hours.** The dashboard wouldn't load and SSH hung after the password. It wasn't memory (no out-of-memory errors in the logs). I think my laptop went to sleep. I reset the VM, and now I shut the VMs down when I'm not using them.
+- **Invoke-AtomicTest stopped working after a reboot** ("running scripts is disabled"). The execution policy bypass only lasts for one PowerShell window, so I run it again each time I open a new one.
 - **Rule 92219 ("Possible DLL search order hijack") fires on Windows Update files.** These are false positives from files under `C:\Windows\SoftwareDistribution\Download\`. Tuning is planned, not done yet.
 
 ## Next steps
 
 - [x] Run Atomic Red Team T1136.001 (create local account) and T1053.005 (scheduled task) (2026-12-07)
 - [x] Write rule 100100 for scheduled task creation (2026-12-07)
-- [ ] Rule for Windows Event 4698 to catch scheduled tasks created without `schtasks.exe` (Register-ScheduledTask, WMI)
-- [ ] Triage a level 15 alert (rule 92213, executable dropped in a malware-common folder) and write it up
+- [ ] Rule for Windows event 4698 (scheduled tasks made without schtasks.exe)
+- [ ] Look into a level 15 alert (rule 92213) and write it up
 - [ ] Tune rule 92219 for Windows Update false positives
 - [ ] Fix the ~9 s clock difference between wazuh-server and win11-endpoint (NTP)
 - [ ] Draw the architecture diagram
