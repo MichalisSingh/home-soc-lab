@@ -4,6 +4,19 @@
 
 A home SOC lab with Wazuh SIEM, Sysmon and Atomic Red Team. I run attack techniques on a Windows VM, see what Wazuh catches, and write my own rules for what it misses.
 
+Found a gap: Wazuh only gave a level 3 alert for scheduled-task persistence (T1053.005). I wrote rule 100100 to catch it at level 10.
+
+## Detections
+
+My rules (in [configs/local_rules.xml](configs/local_rules.xml)):
+
+| Rule ID | Level | Technique | Catches | Status |
+|---|---|---|---|---|
+| 100100 | 10 | T1053.005 Scheduled Task | `schtasks.exe /create` | Tested 2026-12-07 |
+| 100101 | 5 | T1033 System Owner/User Discovery | `whoami.exe` | Tested 2026-12-06 |
+
+Wazuh's built-in rules already caught T1136.001 (create local account). I ran Atomic test 4 (`net user /add`) and got rule 92040 (net1.exe user creation, level 12) and rule 60109 (account created, Security event 4720).
+
 ## Stack
 
 Two VMs in VirtualBox on my Windows laptop.
@@ -26,17 +39,6 @@ win11-endpoint (Sysmon + PowerShell logs)
 Both VMs sit on a VirtualBox NAT Network called "SOCLab" (10.0.2.0/24). The dashboard is reached through a port forward on the host.
 
 Diagram coming.
-
-## Detections
-
-My rules (in [configs/local_rules.xml](configs/local_rules.xml)):
-
-| Rule ID | Level | Technique | Catches | Status |
-|---|---|---|---|---|
-| 100100 | 10 | T1053.005 Scheduled Task | `schtasks.exe /create` | Tested 2026-12-07 |
-| 100101 | 5 | T1033 System Owner/User Discovery | `whoami.exe` | Tested 2026-12-06 |
-
-Wazuh's built-in rules already caught T1136.001 (create local account). I ran Atomic test 4 (`net user /add`) and got rule 92040 (net1.exe user creation, level 12) and rule 60109 (account created, Security event 4720).
 
 ## Scheduled task test (T1053.005)
 
