@@ -1,10 +1,10 @@
 # home-soc-lab
 
-> **Work in progress.** Last updated 7 December 2026.
+> **Work in progress.** Last updated 12 December 2026.
 
 A home SOC lab with Wazuh SIEM, Sysmon and Atomic Red Team. I run attack techniques on a Windows VM, see what Wazuh catches, and write my own rules for what it misses.
 
-Found a gap: Wazuh only gave a level 3 alert for scheduled-task persistence (T1053.005). I wrote rule 100100 to catch it at level 10.
+Found a gap: Wazuh only gave a level 3 alert for scheduled-task persistence (T1053.005). I wrote rule 100100 to catch it at level 10, then rule 100102 to catch tasks made without `schtasks.exe`.
 
 ## Detections
 
@@ -13,6 +13,7 @@ My rules (in [configs/local_rules.xml](configs/local_rules.xml)):
 | Rule ID | Level | Technique | Catches | Status |
 |---|---|---|---|---|
 | 100100 | 10 | T1053.005 Scheduled Task | `schtasks.exe /create` | Tested 2026-12-07 |
+| 100102 | 10 | T1053.005 Scheduled Task | Any new scheduled task (Windows event 4698), minus Microsoft's own | Tested 2026-12-12 |
 | 100101 | 5 | T1033 System Owner/User Discovery | `whoami.exe` | Tested 2026-12-06 |
 
 Wazuh's built-in rules already caught T1136.001 (create local account). I ran Atomic test 4 (`net user /add`) and got rule 92040 (net1.exe user creation, level 12) and rule 60109 (account created, Security event 4720).
@@ -62,7 +63,27 @@ What I'd check if it fired for real:
 
 Likely false positives: software installers and updaters, and admin scripts.
 
-What it misses: tasks made with PowerShell's `Register-ScheduledTask` or WMI don't use `schtasks.exe`. Windows event 4698 should catch those, so that's my next rule.
+What it misses: tasks made with PowerShell's `Register-ScheduledTask` or WMI don't use `schtasks.exe`. Rule 100102 covers that (below).
+
+## Scheduled task without schtasks (event 4698)
+
+![Rule 100102 alert in Wazuh: scheduled task AtomicTask created by analyst, level 10](screenshots/10d-rule-100102-fired.png)
+
+Rule 100100 watches one tool. Rule 100102 watches the result instead. Windows writes Security event 4698 ("A scheduled task was created") however the task was made. It's off by default, so I turned it on first ([10a](screenshots/10a-auditpol-4698-enabled.png)):
+
+```
+auditpol /set /subcategory:"Other Object Access Events" /success:enable
+```
+
+Then I ran Atomic Red Team T1053.005 test 4, which uses PowerShell's `Register-ScheduledTask` to make a task called AtomicTask that runs `calc.exe` at logon with admin rights.
+
+Rule 100100 stayed quiet, as expected. Wazuh's built-in rule 60228 did catch event 4698, but only at level 4 and tagged with the general T1053 ([10b](screenshots/10b-t1053-test4-baseline-rule-60228.png)). The same search also showed tasks Windows made for itself at boot, like the OneDrive updater. So a level 10 alert on every 4698 would be noisy.
+
+Rule 100102 builds on 60228. It raises the alert to level 10, tags it T1053.005, and skips task names that start with `\Microsoft\`, `\OneDrive `, `\SoftLanding\` or `\MicrosoftEdgeUpdate`. The alert shows the task name and who made it. I reran the test and it fired ([10c](screenshots/10c-4698-event-fields.png), [10d](screenshots/10d-rule-100102-fired.png), [10e](screenshots/10e-rule-100102-mitre-fields.png)).
+
+What I'd check if it fired for real: the full task XML in `taskContent` (what it runs, when, and as who) and whether the user who made it should be making tasks.
+
+Likely false positives: other software updaters that make tasks outside those folders (Chrome, Adobe). I'll add them to the skip list as I see them. A task made with schtasks should now fire both 100100 and 100102 (I haven't checked yet). That's fine: one shows the command, the other shows the task itself.
 
 ## Evidence
 
@@ -78,7 +99,7 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 
 ## Configs
 
-- [configs/local_rules.xml](configs/local_rules.xml): goes on the Wazuh server at `/var/ossec/etc/rules/local_rules.xml` (rules 100100 and 100101).
+- [configs/local_rules.xml](configs/local_rules.xml): goes on the Wazuh server at `/var/ossec/etc/rules/local_rules.xml` (rules 100100, 100101 and 100102).
 - [configs/ossec-agent-localfile.xml](configs/ossec-agent-localfile.xml): added to the end of `C:\Program Files (x86)\ossec-agent\ossec.conf` on the endpoint so the agent also reads the Sysmon and PowerShell logs.
 - [configs/powershell-logging.ps1](configs/powershell-logging.ps1): run once in an admin PowerShell on the endpoint to turn on Script Block Logging (4104) and Module Logging (4103).
 
@@ -90,11 +111,11 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 - **Wazuh install hung.** I was installing Windows in the other VM at the same time and probably ran out of RAM (I didn't confirm it). I reran the install with only the server running.
 - **Wazuh froze after I left the VMs running for a couple of hours.** The dashboard wouldn't load and SSH hung after the password. It wasn't memory (no out-of-memory errors in the logs). I think my laptop went to sleep. I reset the VM, and now I shut the VMs down when I'm not using them.
 - **Invoke-AtomicTest stopped working after a reboot** ("running scripts is disabled"). The execution policy bypass only lasts for one PowerShell window, so I run it again each time I open a new one.
+- **Event 4698 alerts looked missing at first.** After booting the VMs the Wazuh indexer took a few minutes to start, and the agent sent the queued logs in one batch. The Windows clock was also about 7 minutes slow, so the times didn't match. `Get-WinEvent` on the endpoint showed the event was there. I fixed the clock with `w32tm /resync /force`.
 - **Rule 92219 ("Possible DLL search order hijack") fires on Windows Update files.** These are false positives from files under `C:\Windows\SoftwareDistribution\Download\`. Tuning is planned, not done yet.
 
 ## Next steps
 
-- [ ] Rule for Windows event 4698 (scheduled tasks made without schtasks.exe)
 - [ ] Look into a level 15 alert (rule 92213) and write it up
 - [ ] Tune rule 92219 for Windows Update false positives
 - [ ] Fix the ~9 s clock difference between wazuh-server and win11-endpoint (NTP)

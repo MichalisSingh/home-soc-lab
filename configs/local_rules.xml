@@ -30,3 +30,20 @@
     </mitre>
   </rule>
 </group>
+
+<group name="windows,persistence,">
+  <!-- 100102: scheduled task created by any method (T1053.005), from Windows Security event 4698.
+       Gap it fills: 100100 only sees schtasks.exe, so Register-ScheduledTask (PowerShell) and WMI get past it.
+       Needs auditing on: auditpol /set /subcategory:"Other Object Access Events" /success:enable
+       Built-in 60228 already matches 4698, but only at level 4 with plain T1053.
+       Skips task names that Windows and Microsoft apps make on their own (seen at boot: OneDrive, SoftLanding).
+       Tested 2026-12-12 with Atomic Red Team T1053.005 test 4: fired at level 10 on \AtomicTask. -->
+  <rule id="100102" level="10">
+    <if_sid>60228</if_sid>
+    <field name="win.eventdata.taskName" type="pcre2" negate="yes">(?i)^\\(Microsoft\\|OneDrive |SoftLanding\\|MicrosoftEdgeUpdate)</field>
+    <description>Persistence: scheduled task $(win.eventdata.taskName) created by $(win.eventdata.subjectUserName)</description>
+    <mitre>
+      <id>T1053.005</id>
+    </mitre>
+  </rule>
+</group>
