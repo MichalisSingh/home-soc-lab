@@ -37,10 +37,12 @@
        Needs auditing on: auditpol /set /subcategory:"Other Object Access Events" /success:enable
        Built-in 60228 already matches 4698 but only at level 4 with plain T1053.
        Skips task names Windows and Microsoft apps create on their own (seen at boot: OneDrive, SoftLanding).
-       Tested 2026-12-12 with Atomic Red Team T1053.005 test 4: fired at level 10 on \AtomicTask. -->
+       Tested 2026-12-12 with Atomic Red Team T1053.005 test 4: fired at level 10 on \AtomicTask.
+       Fixed 2026-12-17: the skip list never matched, because Wazuh stores taskName with double backslashes.
+       Now uses \\+ (one or more). Retested: "\OneDrive SkipTest" skipped, "\SkipTestControl" fired. -->
   <rule id="100102" level="10">
     <if_sid>60228</if_sid>
-    <field name="win.eventdata.taskName" type="pcre2" negate="yes">(?i)^\\(Microsoft\\|OneDrive |SoftLanding\\|MicrosoftEdgeUpdate)</field>
+    <field name="win.eventdata.taskName" type="pcre2" negate="yes">(?i)^\\+(Microsoft\\+|OneDrive |SoftLanding\\+|MicrosoftEdgeUpdate)</field>
     <description>Persistence: scheduled task $(win.eventdata.taskName) created by $(win.eventdata.subjectUserName)</description>
     <mitre>
       <id>T1053.005</id>

@@ -86,6 +86,10 @@ What I'd check if it fired for real: the full task XML in `taskContent` (what it
 
 Likely false positives: other software updaters that make tasks outside those folders (Chrome, Adobe). I'll add them to the skip list as I see them. A task made with schtasks should now fire both 100100 and 100102 (I haven't checked yet). That's fine: one shows the command, the other shows the task itself.
 
+Turns out the skip list never worked, all the way back to 12 Dec. It's the same double-backslash thing that broke my first try at 100103 (below). Wazuh stores the task name as `\\OneDrive...`, and my pattern expected one backslash.
+
+To check, I made two harmless tasks that open notepad, set a year ahead: "OneDrive SkipTest", which should be skipped, and "SkipTestControl", which should fire. Before the fix both fired ([12a](screenshots/12a-rule-100102-skiplist-before-fix.png)). I changed the pattern to `\\+` on the Wazuh server, and then only SkipTestControl fired ([12b](screenshots/12b-rule-100102-skiplist-after-fix.png)). My mistake was only ever testing that 100102 fires, never that the skip list skips. Now I test both.
+
 ## Triage: level 15 alert 92213
 
 ![Rule 92213 alert list in Wazuh: level 15 alerts for executable files dropped in Temp](screenshots/11a-rule-92213-alert-list.png)
@@ -132,7 +136,7 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 - **Invoke-AtomicTest stopped working after a reboot** ("running scripts is disabled"). The execution policy bypass only lasts for one PowerShell window, so I run it again each time I open a new one.
 - **Event 4698 alerts looked missing at first.** After booting the VMs the Wazuh indexer took a few minutes to start, and the agent sent the queued logs in one batch. The Windows clock was also about 7 minutes slow, so the times didn't match. `Get-WinEvent` on the endpoint showed the event was there. I fixed the clock with `w32tm /resync /force`.
 - **Rule 92219 ("Possible DLL search order hijack") fires on Windows Update files.** These are false positives from files under `C:\Windows\SoftwareDistribution\Download\`. Tuning is planned, not done yet.
-- **My first rule 100103 didn't match.** Wazuh stores Windows paths with double backslashes, so my pattern for the path never matched. I changed it to `\\+` (one or more backslashes) and then it worked.
+- **My first rule 100103 didn't match.** Wazuh stores Windows paths with double backslashes, so my pattern for the path never matched. I changed it to `\\+` (one or more backslashes) and then it worked. The same bug broke rule 100102's skip list, and I fixed it the same way.
 
 ## Next steps
 
