@@ -32,11 +32,11 @@
 </group>
 
 <group name="windows,persistence,">
-  <!-- 100102: scheduled task created by any method (T1053.005), from Windows Security event 4698.
-       Gap it fills: 100100 only sees schtasks.exe, so Register-ScheduledTask (PowerShell) and WMI get past it.
+  <!-- 100102: scheduled task created, any method (T1053.005), from Windows Security Event 4698.
+       Gap it fills: 100100 only sees schtasks.exe, so Register-ScheduledTask (PowerShell) and WMI slip past.
        Needs auditing on: auditpol /set /subcategory:"Other Object Access Events" /success:enable
-       Built-in 60228 already matches 4698, but only at level 4 with plain T1053.
-       Skips task names that Windows and Microsoft apps make on their own (seen at boot: OneDrive, SoftLanding).
+       Built-in 60228 already matches 4698 but only at level 4 with plain T1053.
+       Skips task names Windows and Microsoft apps create on their own (seen at boot: OneDrive, SoftLanding).
        Tested 2026-12-12 with Atomic Red Team T1053.005 test 4: fired at level 10 on \AtomicTask. -->
   <rule id="100102" level="10">
     <if_sid>60228</if_sid>
@@ -45,5 +45,20 @@
     <mitre>
       <id>T1053.005</id>
     </mitre>
+  </rule>
+</group>
+
+<group name="windows,sysmon,tuning,">
+  <!-- 100103: tuning for built-in 92213 ("Executable file dropped in folder commonly used by malware", level 15).
+       Triage 2026-12-17: all 30 hits since 7 Dec were false positives. Most were PowerShell writing its own
+       execution-policy test file (__PSScriptPolicyTest_*.ps1) to Temp every time it starts.
+       Level 0 = no alert, only for this exact case. csc.exe DLLs in Temp still alert (attackers do that).
+       Paths in win.eventdata are stored with double backslashes, so \\+ ("one or more") is used.
+       Tested 2026-12-17: new PowerShell windows no longer raise 92213. -->
+  <rule id="100103" level="0">
+    <if_sid>92213</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)\\(powershell|pwsh)\.exe$</field>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)\\+AppData\\+Local\\+Temp\\+__PSScriptPolicyTest_\w+\.\w+\.ps1$</field>
+    <description>Tuning: PowerShell execution policy test file (harmless, suppresses 92213)</description>
   </rule>
 </group>

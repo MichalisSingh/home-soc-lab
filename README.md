@@ -1,6 +1,6 @@
 # home-soc-lab
 
-> **Work in progress.** Last updated 12 December 2026.
+> **Work in progress.** Last updated 17 December 2026.
 
 A home SOC lab with Wazuh SIEM, Sysmon and Atomic Red Team. I run attack techniques on a Windows VM, see what Wazuh catches, and write my own rules for what it misses.
 
@@ -14,6 +14,7 @@ My rules (in [configs/local_rules.xml](configs/local_rules.xml)):
 |---|---|---|---|---|
 | 100100 | 10 | T1053.005 Scheduled Task | `schtasks.exe /create` | Tested 2026-12-07 |
 | 100102 | 10 | T1053.005 Scheduled Task | Any new scheduled task (Windows event 4698), minus Microsoft's own | Tested 2026-12-12 |
+| 100103 | 0 | Tuning | PowerShell policy test file, silences false positives from 92213 | Tested 2026-12-17 |
 | 100101 | 5 | T1033 System Owner/User Discovery | `whoami.exe` | Tested 2026-12-06 |
 
 Wazuh's built-in rules already caught T1136.001 (create local account). I ran Atomic test 4 (`net user /add`) and got rule 92040 (net1.exe user creation, level 12) and rule 60109 (account created, Security event 4720).
@@ -85,6 +86,24 @@ What I'd check if it fired for real: the full task XML in `taskContent` (what it
 
 Likely false positives: other software updaters that make tasks outside those folders (Chrome, Adobe). I'll add them to the skip list as I see them. A task made with schtasks should now fire both 100100 and 100102 (I haven't checked yet). That's fine: one shows the command, the other shows the task itself.
 
+## Triage: level 15 alert 92213
+
+![Rule 92213 alert list in Wazuh: level 15 alerts for executable files dropped in Temp](screenshots/11a-rule-92213-alert-list.png)
+
+Wazuh's built-in rule 92213 ("Executable file dropped in folder commonly used by malware") is level 15. That's the highest level Wazuh has. It comes from Sysmon Event 11 (file created), and it had fired 30 times since 7 Dec. So I went through all of them.
+
+For each one I asked two things: which program made the file (`image`), and what the file was and where it went (`targetFilename`).
+
+All 30 were made by `powershell.exe` or `csc.exe`, and all of them landed in `C:\Users\analyst\AppData\Local\Temp`. Most were a file called `__PSScriptPolicyTest_<random>.ps1`. PowerShell writes this small test file every time it starts, to check the execution policy, and then deletes it. There was a burst of them on 7 Dec at 16:43, which is when I installed Atomic Red Team.
+
+The one that made me stop was `csc.exe` (the C# compiler) writing a random-named DLL to Temp at 16:42 on 7 Dec ([11c](screenshots/11c-rule-92213-csc-dll-fields.png)). Attackers do this too. But PowerShell runs csc.exe whenever a script uses `Add-Type`, and the time matches the Atomic Red Team install. I wanted to see the parent process, but Sysmon Event 1 for it wasn't in Wazuh because no rule kept it. So I went on the timing.
+
+Verdict: all 30 were false positives.
+
+To cut the noise I wrote rule 100103. It's a level 0 child of 92213, so it doesn't make an alert. It only matches when the image is `powershell.exe` or `pwsh.exe` and the file is a `__PSScriptPolicyTest_*.ps1` in Temp. I left the csc.exe DLLs alerting on purpose.
+
+To test it I opened new PowerShell windows. Before the rule, 92213 fired ([11d](screenshots/11d-rule-92213-before-tuning.png)). My first try at 100103 didn't match, so it fired again at 20:57 (see Problems I hit). After I loaded the fixed rule I opened 2 new PowerShell windows around 21:05, and 92213 didn't fire at all ([11e](screenshots/11e-rule-92213-after-tuning.png)).
+
 ## Evidence
 
 - [01-wazuh-agent-active.png](screenshots/01-wazuh-agent-active.png): the agent `win11-endpoint` (10.0.2.3) showing as Active in the Wazuh dashboard.
@@ -99,7 +118,7 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 
 ## Configs
 
-- [configs/local_rules.xml](configs/local_rules.xml): goes on the Wazuh server at `/var/ossec/etc/rules/local_rules.xml` (rules 100100, 100101 and 100102).
+- [configs/local_rules.xml](configs/local_rules.xml): goes on the Wazuh server at `/var/ossec/etc/rules/local_rules.xml` (rules 100100 to 100103).
 - [configs/ossec-agent-localfile.xml](configs/ossec-agent-localfile.xml): added to the end of `C:\Program Files (x86)\ossec-agent\ossec.conf` on the endpoint so the agent also reads the Sysmon and PowerShell logs.
 - [configs/powershell-logging.ps1](configs/powershell-logging.ps1): run once in an admin PowerShell on the endpoint to turn on Script Block Logging (4104) and Module Logging (4103).
 
@@ -113,10 +132,10 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 - **Invoke-AtomicTest stopped working after a reboot** ("running scripts is disabled"). The execution policy bypass only lasts for one PowerShell window, so I run it again each time I open a new one.
 - **Event 4698 alerts looked missing at first.** After booting the VMs the Wazuh indexer took a few minutes to start, and the agent sent the queued logs in one batch. The Windows clock was also about 7 minutes slow, so the times didn't match. `Get-WinEvent` on the endpoint showed the event was there. I fixed the clock with `w32tm /resync /force`.
 - **Rule 92219 ("Possible DLL search order hijack") fires on Windows Update files.** These are false positives from files under `C:\Windows\SoftwareDistribution\Download\`. Tuning is planned, not done yet.
+- **My first rule 100103 didn't match.** Wazuh stores Windows paths with double backslashes, so my pattern for the path never matched. I changed it to `\\+` (one or more backslashes) and then it worked.
 
 ## Next steps
 
-- [ ] Look into a level 15 alert (rule 92213) and write it up
 - [ ] Tune rule 92219 for Windows Update false positives
 - [ ] Fix the ~9 s clock difference between wazuh-server and win11-endpoint (NTP)
 - [ ] Draw the architecture diagram
