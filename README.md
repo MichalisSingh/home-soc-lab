@@ -1,6 +1,6 @@
 # home-soc-lab
 
-> **Work in progress.** Last updated 17 December 2026.
+> **Work in progress.** Last updated 25 December 2026.
 
 A home SOC lab with Wazuh SIEM, Sysmon and Atomic Red Team. I run attack techniques on a Windows VM, see what Wazuh catches, and write my own rules for what it misses.
 
@@ -15,6 +15,7 @@ My rules (in [configs/local_rules.xml](configs/local_rules.xml)):
 | 100100 | 10 | T1053.005 Scheduled Task | `schtasks.exe /create` | Tested 2026-12-07 |
 | 100102 | 10 | T1053.005 Scheduled Task | Any new scheduled task (Windows event 4698), minus Microsoft's own | Tested 2026-12-12 |
 | 100103 | 0 | Tuning | PowerShell policy test file, silences false positives from 92213 | Tested 2026-12-17 |
+| 100104 | 0 | Tuning | Windows Update writing DLLs to its download folder, silences false positives from 92219 | Partly tested 2026-12-25 |
 | 100101 | 5 | T1033 System Owner/User Discovery | `whoami.exe` | Tested 2026-12-06 |
 
 Wazuh's built-in rules already caught T1136.001 (create local account). I ran Atomic test 4 (`net user /add`) and got rule 92040 (net1.exe user creation, level 12) and rule 60109 (account created, Security event 4720).
@@ -108,6 +109,26 @@ To cut the noise I wrote rule 100103. It's a level 0 child of 92213, so it doesn
 
 To test it I opened new PowerShell windows. Before the rule, 92213 fired ([11d](screenshots/11d-rule-92213-before-tuning.png)). My first try at 100103 didn't match, so it fired again at 20:57 (see Problems I hit). After I loaded the fixed rule I opened 2 new PowerShell windows around 21:05, and 92213 didn't fire at all ([11e](screenshots/11e-rule-92213-after-tuning.png)).
 
+## Tuning: Windows Update noise (92219)
+
+![Rule 92219 alert list in Wazuh: 192 hits, all svchost.exe](screenshots/13a-rule-92219-alert-list.png)
+
+Wazuh's built-in rule 92219 ("Possible DLL search order hijack", level 6) comes from Sysmon event 11 too. It fired 192 times in 30 days, and every one was `svchost.exe`. That's way too much for an alert anyone would actually read.
+
+182 of them were Windows Update writing DLLs into `C:\Windows\SoftwareDistribution\Download` as SYSTEM ([13c](screenshots/13c-rule-92219-wu-fields.png)). The other 10 went to `C:\Windows\SystemTemp` and `apppatch` ([13b](screenshots/13b-rule-92219-odd-ones.png)). Those are rare, so I left them alerting.
+
+Rule 100104 is level 0 and only matches when all three are true: the image is `svchost.exe`, the user is SYSTEM, and the file is in that Download folder.
+
+Before the rule I got 15 hits in one burst ([13d](screenshots/13d-rule-92219-before-tuning.png)). After it there were no results ([13e](screenshots/13e-rule-92219-after-tuning.png)), but Windows Update hadn't written anything in that time (I checked the Sysmon log on the endpoint), so that doesn't prove much on its own.
+
+I tried `wazuh-logtest` with the real event pasted in, but it decodes it as plain json, so the Windows rules never run. It doesn't work for Windows events.
+
+So I did a control test instead. From an admin PowerShell I made an empty `fake.dll` in the same Download folder. It still alerted, as rule 92203 ("Executable file created by powershell"), because Wazuh picks one rule per event and that one is more specific. So other programs writing there still get caught.
+
+![Control test: powershell.exe writing fake.dll into the Windows Update folder still alerts as rule 92203](screenshots/13f-control-fake-dll-still-alerts.png)
+
+Still to do: check it on a real Windows Update download.
+
 ## Evidence
 
 - [01-wazuh-agent-active.png](screenshots/01-wazuh-agent-active.png): the agent `win11-endpoint` (10.0.2.3) showing as Active in the Wazuh dashboard.
@@ -122,7 +143,7 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 
 ## Configs
 
-- [configs/local_rules.xml](configs/local_rules.xml): goes on the Wazuh server at `/var/ossec/etc/rules/local_rules.xml` (rules 100100 to 100103).
+- [configs/local_rules.xml](configs/local_rules.xml): goes on the Wazuh server at `/var/ossec/etc/rules/local_rules.xml` (rules 100100 to 100104).
 - [configs/ossec-agent-localfile.xml](configs/ossec-agent-localfile.xml): added to the end of `C:\Program Files (x86)\ossec-agent\ossec.conf` on the endpoint so the agent also reads the Sysmon and PowerShell logs.
 - [configs/powershell-logging.ps1](configs/powershell-logging.ps1): run once in an admin PowerShell on the endpoint to turn on Script Block Logging (4104) and Module Logging (4103).
 
@@ -135,11 +156,11 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 - **Wazuh froze after I left the VMs running for a couple of hours.** The dashboard wouldn't load and SSH hung after the password. It wasn't memory (no out-of-memory errors in the logs). I think my laptop went to sleep. I reset the VM, and now I shut the VMs down when I'm not using them.
 - **Invoke-AtomicTest stopped working after a reboot** ("running scripts is disabled"). The execution policy bypass only lasts for one PowerShell window, so I run it again each time I open a new one.
 - **Event 4698 alerts looked missing at first.** After booting the VMs the Wazuh indexer took a few minutes to start, and the agent sent the queued logs in one batch. The Windows clock was also about 7 minutes slow, so the times didn't match. `Get-WinEvent` on the endpoint showed the event was there. I fixed the clock with `w32tm /resync /force`.
-- **Rule 92219 ("Possible DLL search order hijack") fires on Windows Update files.** These are false positives from files under `C:\Windows\SoftwareDistribution\Download\`. Tuning is planned, not done yet.
+- **Rule 92219 ("Possible DLL search order hijack") fires on Windows Update files.** These are false positives from files under `C:\Windows\SoftwareDistribution\Download\`. Rule 100104 now silences them (see above).
 - **My first rule 100103 didn't match.** Wazuh stores Windows paths with double backslashes, so my pattern for the path never matched. I changed it to `\\+` (one or more backslashes) and then it worked. The same bug broke rule 100102's skip list, and I fixed it the same way.
 
 ## Next steps
 
-- [ ] Tune rule 92219 for Windows Update false positives
+- [ ] Check rule 100104 on a real Windows Update download
 - [ ] Fix the ~9 s clock difference between wazuh-server and win11-endpoint (NTP)
 - [ ] Draw the architecture diagram
