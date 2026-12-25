@@ -64,3 +64,19 @@
     <description>Tuning: PowerShell execution policy test file (harmless, suppresses 92213)</description>
   </rule>
 </group>
+
+<group name="windows,sysmon,tuning,">
+  <!-- 100104: tuning for built-in 92219 ("Possible DLL search order hijack", level 6).
+       Triage 2026-12-25: 192 hits in 30 days, all svchost.exe. 182 were Windows Update
+       writing DLLs into C:\Windows\SoftwareDistribution\Download. Level 0 only when all three match:
+       svchost.exe + NT AUTHORITY\SYSTEM + that download folder. The rare ones (SystemTemp, apppatch)
+       still alert on purpose. Control test 2026-12-25: powershell.exe writing fake.dll into the same
+       folder still alerted (as sibling rule 92203). -->
+  <rule id="100104" level="0">
+    <if_sid>92219</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)^C:\\+Windows\\+System32\\+svchost\.exe$</field>
+    <field name="win.eventdata.user" type="pcre2">(?i)^NT AUTHORITY\\+SYSTEM$</field>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)^C:\\+Windows\\+SoftwareDistribution\\+Download\\+</field>
+    <description>Tuning: Windows Update writing DLLs to its download folder (harmless, suppresses 92219)</description>
+  </rule>
+</group>
