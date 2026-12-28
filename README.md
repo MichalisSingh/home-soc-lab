@@ -1,6 +1,6 @@
 # home-soc-lab
 
-> **Work in progress.** Last updated 25 December 2026.
+> **Work in progress.** Last updated 28 December 2026.
 
 A home SOC lab with Wazuh SIEM, Sysmon and Atomic Red Team. I run attack techniques on a Windows VM, see what Wazuh catches, and write my own rules for what it misses.
 
@@ -15,7 +15,7 @@ My rules (in [configs/local_rules.xml](configs/local_rules.xml)):
 | 100100 | 10 | T1053.005 Scheduled Task | `schtasks.exe /create` | Tested 2026-12-07 |
 | 100102 | 10 | T1053.005 Scheduled Task | Any new scheduled task (Windows event 4698), minus Microsoft's own | Tested 2026-12-12 |
 | 100103 | 0 | Tuning | PowerShell policy test file, silences false positives from 92213 | Tested 2026-12-17 |
-| 100104 | 0 | Tuning | Windows Update writing DLLs to its download folder, silences false positives from 92219 | Partly tested 2026-12-25 |
+| 100104 | 0 | Tuning | Windows Update writing DLLs to its download folder, silences false positives from 92219 | Tested 2026-12-28 |
 | 100101 | 5 | T1033 System Owner/User Discovery | `whoami.exe` | Tested 2026-12-06 |
 
 Wazuh's built-in rules already caught T1136.001 (create local account). I ran Atomic test 4 (`net user /add`) and got rule 92040 (net1.exe user creation, level 12) and rule 60109 (account created, Security event 4720).
@@ -127,7 +127,7 @@ So I did a control test instead. From an admin PowerShell I made an empty `fake.
 
 ![Control test: powershell.exe writing fake.dll into the Windows Update folder still alerts as rule 92203](screenshots/13f-control-fake-dll-still-alerts.png)
 
-Still to do: check it on a real Windows Update download.
+On 28 Dec I ran a real Windows Update and compared both sides. Sysmon on the endpoint logged 28 DLLs going into that folder ([13g](screenshots/13g-sysmon-wu-dll-count.png)). Wazuh had no 92219 alerts for them ([13h](screenshots/13h-rule-92219-quiet-after-real-update.png)). I also checked that the agent was still connected, and it had sent 245 other alerts in the same 2 hours ([13i](screenshots/13i-agent-still-reporting.png)). 138 of the alerts in that window came from Sysmon, including `svchost.exe` putting files in the same folder under rule 92217 ([13j](screenshots/13j-sysmon-logs-reaching-wazuh.png)). So the logs were getting through and the rule does what I wanted.
 
 ## Evidence
 
@@ -161,6 +161,5 @@ More screenshots (search results, alert list, running services, VM snapshots) ar
 
 ## Next steps
 
-- [ ] Check rule 100104 on a real Windows Update download
 - [ ] Fix the ~9 s clock difference between wazuh-server and win11-endpoint (NTP)
 - [ ] Draw the architecture diagram
