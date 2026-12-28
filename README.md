@@ -85,7 +85,7 @@ Rule 100102 builds on 60228. It raises the alert to level 10, tags it T1053.005,
 
 What I'd check if it fired for real: the full task XML in `taskContent` (what it runs, when, and as who) and whether the user who made it should be making tasks.
 
-Likely false positives: other software updaters that make tasks outside those folders (Chrome, Adobe). I'll add them to the skip list as I see them. A task made with schtasks should now fire both 100100 and 100102 (I haven't checked yet). That's fine: one shows the command, the other shows the task itself.
+Likely false positives: other software updaters that make tasks outside those folders (Chrome, Adobe). I'll add them to the skip list as I see them. A task made with schtasks fires both 100100 and 100102. I tested it on 28 Dec and the two alerts came in about a second apart ([14a](screenshots/14a-schtasks-fires-both-rules.png)). That's fine: one shows the command, the other shows the task itself.
 
 Turns out the skip list never worked, all the way back to 12 Dec. It's the same double-backslash thing that broke my first try at 100103 (below). Wazuh stores the task name as `\\OneDrive...`, and my pattern expected one backslash.
 
